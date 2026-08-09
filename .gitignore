@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+.tsbuildinfo
+
+# Environment / secrets
+.env
+
+# Local-only files (real question bank, scratch notes, etc.)
+*.local*
+
+# Claude Code
+/.claude
+CLAUDE.md
+
+# Misc
+*.db
+*.db-journal
+backups/
+.eslintcache
+coverage/

@@ -1,0 +1,175 @@
+import { ApplicationCommandOptionBase, Attachment, GuildMember, Role, SlashCommandBuilder, SlashCommandSubcommandBuilder, SlashCommandSubcommandGroupBuilder, TextChannel, User } from 'discord.js';
+import { toTitleCase } from '../../utilities/string-manipulation-utils';
+import { ToCamelCase } from '../../utilities/types/casing-types';
+import { isFunction, isStringToStringRecord } from '../../utilities/types/type-guards';
+import { AutocompleteChoicesResolvable, toAutocompleteChoices } from './autocomplete-utils';
+
+export const ParameterTypes = Object.freeze({
+	SUBCOMMAND: "subcommand",
+	STRING: "string",
+	CHANNEL: "channel",
+	ATTACHMENT: "attachment",
+	BOOLEAN: "boolean",
+	MENTIONABLE: "mentionable",
+	NUMBER: "number",
+	INTEGER: "integer",
+	ROLE: "role",
+	USER: "user"
+});
+
+export type ParameterType = typeof ParameterTypes[keyof typeof ParameterTypes];
+
+type TypeOfParam<
+	TypeString extends string,
+	SubCommand extends Parameter[] = []
+> =
+	TypeString extends 'subcommand' ? ParamNameToType<SubCommand>
+	: TypeString extends 'string' ? string
+	: TypeString extends 'channel' ? TextChannel
+	: TypeString extends 'attachment' ? Attachment
+	: TypeString extends 'boolean' ? boolean
+	: TypeString extends 'mentionable' ? NonNullable<GuildMember | Role | User>
+	: TypeString extends 'number' ? number
+	: TypeString extends 'integer' ? number
+	: TypeString extends 'role' ? Role
+	: TypeString extends 'user' ? User
+	: any;
+
+export type ParamNameToType<Parameters extends readonly Parameter[]> = {
+	[
+		Param in Parameters[number] as
+			Param extends Parameter<any, any, infer Name>
+				? ToCamelCase<Name>
+				: never
+	]:
+		Param extends Parameter<infer Type, infer Subcommands, string>
+			? TypeOfParam<Type, Subcommands>
+			: never;
+};
+
+type AutocompleteFunction = (parameters: {
+	enteredValue: string;
+	user: User;
+	enteredValueByParameter: Record<string, string>;
+}) => Promise<AutocompleteChoicesResolvable> | AutocompleteChoicesResolvable;
+
+type StringParameterOptions = {
+	isAutocomplete?: boolean;
+	isAutocompleteFiltered?: boolean;
+	autocomplete?: AutocompleteFunction | { [autocomplete_entry: string]: string };
+};
+
+type NumberParameterOptions = {
+	min_value?: number;
+	max_value?: number;
+};
+
+type SubcommandParameterOptions<Subparameters extends Parameter[]> = {
+	subparameters?: Subparameters;
+};
+
+export class Parameter<
+	Type extends ParameterType = ParameterType,
+	Subparameters extends Parameter[] = Parameter<ParameterType, any, string>[],
+	Name extends string = string,
+> {
+	type: Type;
+	name: Name;
+	description: string;
+	isRequired: boolean;
+	isAutocomplete?: boolean;
+	isAutocompleteFiltered?: boolean;
+	min_value?: number;
+	max_value?: number;
+	autocomplete?: AutocompleteFunction | { [autocomplete_entry: string]: string };
+	subparameters = [] as unknown as Subparameters;
+
+	constructor(options:
+		& { type: Type; name: Name; description: string; isRequired?: false; isOptional?: true; }
+		& (Type extends 'string' ? StringParameterOptions : {})
+		& (Type extends 'number' | 'integer' ? NumberParameterOptions : {})
+		& (Type extends 'subcommand' ? SubcommandParameterOptions<Subparameters> : {})
+	) {
+		const { type, name, description, isRequired = true, isOptional = false } = options;
+
+		this.type = type;
+		this.name = name;
+		this.description = description;
+		this.isRequired = !isRequired || isOptional ? false : true;
+
+		if (type === 'subcommand') {
+			const { subparameters = [] as unknown as Subparameters } = options as SubcommandParameterOptions<Subparameters>;
+			this.subparameters = subparameters;
+		}
+
+		if (type === 'number' || type === 'integer') {
+			const { min_value, max_value } = options as NumberParameterOptions;
+			this.min_value = min_value;
+			this.max_value = max_value;
+		}
+
+		if (type === 'string') {
+			const { isAutocomplete, isAutocompleteFiltered, autocomplete } = options as StringParameterOptions;
+			this.isAutocomplete = isAutocomplete;
+			this.isAutocompleteFiltered = isAutocompleteFiltered;
+			this.autocomplete = autocomplete;
+		}
+	}
+
+	addToCommand<CommandBuilder extends SlashCommandBuilder | SlashCommandSubcommandGroupBuilder | SlashCommandSubcommandBuilder>(
+		command: CommandBuilder
+	) {
+		const type = toTitleCase(this.type);
+
+		if (type === "Subcommand") {
+			if (command instanceof SlashCommandBuilder && command instanceof SlashCommandSubcommandGroupBuilder) {
+				this.addSubcommandToCommand(command);
+			}
+		} else if (type === "Subcommandgroup") {
+			if (command instanceof SlashCommandBuilder) this.addSubcommandGroupToCommand(command);
+		} else {
+			// @ts-ignore
+			command[`add${type}Option`]((option: ApplicationCommandOptionBase) => {
+				option.setName(this.name).setDescription(this.description).setRequired(this.isRequired);
+
+				if (this.type === "string") {
+					if ('setAutocomplete' in option && typeof option.setAutocomplete === 'function')
+						option.setAutocomplete((this.isAutocomplete ?? false) || isFunction(this.autocomplete));
+				}
+
+				if (this.min_value && 'setMinValue' in option && typeof option.setMinValue === 'function')
+					option.setMinValue(this.min_value);
+
+				if (this.max_value && 'setMaxValue' in option && typeof option.setMaxValue === 'function')
+					option.setMaxValue(this.max_value);
+
+				if (this.autocomplete && isStringToStringRecord(this.autocomplete)) {
+					if ('addChoices' in option && typeof option.addChoices === 'function')
+						option.addChoices(toAutocompleteChoices(this.autocomplete));
+				}
+
+				return option;
+			});
+		}
+
+		return command;
+	}
+
+	addSubcommandToCommand(command: SlashCommandBuilder | SlashCommandSubcommandGroupBuilder) {
+		command.addSubcommand((subcommand: SlashCommandSubcommandBuilder) => {
+			subcommand.setName(this.name).setDescription(this.description);
+			this.subparameters.forEach(subparameter => { subcommand = subparameter.addToCommand(subcommand); });
+			return subcommand;
+		});
+		return command;
+	}
+
+	addSubcommandGroupToCommand(command: SlashCommandBuilder) {
+		command.addSubcommandGroup((subcommand_group: SlashCommandSubcommandGroupBuilder) => {
+			subcommand_group.setName(this.name).setDescription(this.description);
+			this.subparameters.forEach(subparameter => { subcommand_group = subparameter.addToCommand(subcommand_group); });
+			return subcommand_group;
+		});
+		return command;
+	}
+}

@@ -1,0 +1,32 @@
+{
+  "name": "the-numbers-game-bot",
+  "version": "1.0.0",
+  "description": "Discord bot that runs the Numbers Game, a turn-based icebreaker question game for a voice or text channel.",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "node dist/build.js",
+    "build:guild": "node dist/build.js --guild",
+    "build:dev": "node dist/build.js --development --guild",
+    "start": "npm run compile && node dist/index.js",
+    "dev": "nodemon --exec ts-node src/index.ts",
+    "dev:deploy": "ts-node src/build.ts --development --guild && nodemon --exec ts-node src/index.ts --development",
+    "compile": "tsc",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@discordjs/builders": "^1.9.0",
+    "@discordjs/rest": "^2.4.0",
+    "discord.js": "^14.16.0",
+    "dotenv": "^16.4.0",
+    "grapheme-splitter": "^1.0.4"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "nodemon": "^3.0.0",
+    "ts-node": "^10.9.0",
+    "typescript": "^5.8.3"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
