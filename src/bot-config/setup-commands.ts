@@ -11,7 +11,7 @@ function getAllCommandFiles(dir: string): string[] {
 		const fullPath = join(dir, entry);
 		if (statSync(fullPath).isDirectory()) {
 			files.push(...getAllCommandFiles(fullPath));
-		} else if (extname(entry) === '.js' || extname(entry) === '.ts') {
+		} else if ((extname(entry) === '.js' || extname(entry) === '.ts') && !entry.endsWith('.d.ts')) {
 			files.push(fullPath);
 		}
 	}
